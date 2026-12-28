@@ -1,0 +1,2 @@
+ALTER TABLE crm_customer
+    ADD COLUMN IF NOT EXISTS product_interests TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];

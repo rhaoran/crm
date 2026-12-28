@@ -1,0 +1,7 @@
+.idea
+target
+*.iml
+logs
+src/main/webapp/public/**
+src/main/resources/public/**
+/qiniu-local.properties

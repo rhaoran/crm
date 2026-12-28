@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kakarote.ai_crm.mapper.KnowledgeMapper">
+
+    <select id="queryPageList" resultType="com.kakarote.ai_crm.entity.VO.KnowledgeVO">
+        SELECT
+            k.knowledge_id,
+            k.name,
+            k.type,
+            k.file_size,
+            k.mime_type,
+            k.customer_id,
+            c.company_name AS customer_name,
+            k.employee_id,
+            e.realname AS employee_name,
+            k.relation_id,
+            r.name AS relation_name,
+            k.candidate_id,
+            ca.name AS candidate_name,
+            k.summary,
+            k.content_text,
+            k.status,
+            k.weknora_parse_status,
+            k.upload_user_id,
+            u.realname AS upload_user_name,
+            k.create_time
+        FROM crm_knowledge k
+        LEFT JOIN crm_customer c ON k.customer_id = c.customer_id
+        LEFT JOIN manager_user e ON k.employee_id = e.user_id
+        LEFT JOIN crm_relation r ON k.relation_id = r.relation_id
+        LEFT JOIN crm_candidate ca ON k.candidate_id = ca.candidate_id
+        LEFT JOIN manager_user u ON k.upload_user_id = u.user_id
+        WHERE k.status != 2
+        <if test="query.keyword != null and query.keyword != ''">
+            AND (k.name LIKE CONCAT('%', #{query.keyword}, '%') OR k.content_text LIKE CONCAT('%', #{query.keyword}, '%'))
+        </if>
+        <if test="query.type != null and query.type != ''">
+            AND k.type = #{query.type}
+        </if>
+        <if test="query.fileType != null and query.fileType != ''">
+            <choose>
+                <when test="query.fileType == 'image'">
+                    AND (
+                        LOWER(COALESCE(k.mime_type, '')) LIKE 'image/%'
+                        OR LOWER(COALESCE(k.name, '')) ~ '\.(png|jpg|jpeg|gif|webp|svg|bmp|avif)$'
+                    )
+                </when>
+                <when test="query.fileType == 'document'">
+                    AND (
+                        LOWER(COALESCE(k.mime_type, '')) LIKE 'text/%'
+                        OR LOWER(COALESCE(k.mime_type, '')) LIKE '%word%'
+                        OR LOWER(COALESCE(k.mime_type, '')) LIKE '%msword%'
+                        OR LOWER(COALESCE(k.name, '')) ~ '\.(doc|docx|txt|md|markdown|json|xml)$'
+                    )
+                </when>
+                <when test="query.fileType == 'spreadsheet'">
+                    AND (
+                        LOWER(COALESCE(k.mime_type, '')) LIKE '%excel%'
+                        OR LOWER(COALESCE(k.mime_type, '')) LIKE '%spreadsheet%'
+                        OR LOWER(COALESCE(k.mime_type, '')) LIKE '%csv%'
+                        OR LOWER(COALESCE(k.name, '')) ~ '\.(xls|xlsx|csv)$'
+                    )
+                </when>
+                <when test="query.fileType == 'presentation'">
+                    AND (
+                        LOWER(COALESCE(k.mime_type, '')) LIKE '%powerpoint%'
+                        OR LOWER(COALESCE(k.mime_type, '')) LIKE '%presentation%'
+                        OR LOWER(COALESCE(k.name, '')) ~ '\.(ppt|pptx)$'
+                    )
+                </when>
+                <when test="query.fileType == 'pdf'">
+                    AND (
+                        LOWER(COALESCE(k.mime_type, '')) LIKE '%pdf%'
+                        OR LOWER(COALESCE(k.name, '')) LIKE '%.pdf'
+                    )
+                </when>
+                <when test="query.fileType == 'audio'">
+                    AND (
+                        LOWER(COALESCE(k.mime_type, '')) LIKE 'audio/%'
+                        OR LOWER(COALESCE(k.name, '')) ~ '\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|weba)$'
+                    )
+                </when>
+                <when test="query.fileType == 'video'">
+                    AND (
+                        LOWER(COALESCE(k.mime_type, '')) LIKE 'video/%'
+                        OR LOWER(COALESCE(k.name, '')) ~ '\.(mp4|webm|mov|m4v|avi|mkv|ogv|3gp)$'
+                    )
+                </when>
+                <otherwise>
+                    AND 1 = 0
+                </otherwise>
+            </choose>
+        </if>
+        <if test="query.customerId != null">
+            AND k.customer_id = #{query.customerId}
+        </if>
+        <if test="query.employeeId != null">
+            AND k.employee_id = #{query.employeeId}
+        </if>
+        <if test="query.relationId != null">
+            AND k.relation_id = #{query.relationId}
+        </if>
+        <if test="query.candidateId != null">
+            AND k.candidate_id = #{query.candidateId}
+        </if>
+        <if test="query.uploadUserId != null">
+            AND k.upload_user_id = #{query.uploadUserId}
+        </if>
+        <if test="query.tag != null and query.tag != ''">
+            AND EXISTS (SELECT 1 FROM crm_knowledge_tag t WHERE t.knowledge_id = k.knowledge_id AND t.tag_name = #{query.tag})
+        </if>
+        ORDER BY k.create_time DESC
+    </select>
+
+    <select id="getKnowledgeById" resultType="com.kakarote.ai_crm.entity.VO.KnowledgeVO">
+        SELECT
+            k.knowledge_id,
+            k.name,
+            k.type,
+            k.file_size,
+            k.mime_type,
+            k.customer_id,
+            c.company_name AS customer_name,
+            k.employee_id,
+            e.realname AS employee_name,
+            k.relation_id,
+            r.name AS relation_name,
+            k.candidate_id,
+            ca.name AS candidate_name,
+            k.summary,
+            k.status,
+            k.weknora_parse_status,
+            k.upload_user_id,
+            u.realname AS upload_user_name,
+            k.create_time
+        FROM crm_knowledge k
+        LEFT JOIN crm_customer c ON k.customer_id = c.customer_id
+        LEFT JOIN manager_user e ON k.employee_id = e.user_id
+        LEFT JOIN crm_relation r ON k.relation_id = r.relation_id
+        LEFT JOIN crm_candidate ca ON k.candidate_id = ca.candidate_id
+        LEFT JOIN manager_user u ON k.upload_user_id = u.user_id
+        WHERE k.knowledge_id = #{knowledgeId}
+    </select>
+
+    <sql id="knowledgeGlobalSearchConditions">
+        k.status != 2
+        AND (
+            LOWER(COALESCE(k.name, '')) LIKE LOWER(#{pattern})
+            OR LOWER(COALESCE(k.summary, '')) LIKE LOWER(#{pattern})
+            OR LOWER(COALESCE(k.content_text, '')) LIKE LOWER(#{pattern})
+            OR LOWER(COALESCE(c.company_name, '')) LIKE LOWER(#{pattern})
+        )
+    </sql>
+
+    <select id="countGlobalSearch" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM crm_knowledge k
+        LEFT JOIN crm_customer c ON k.customer_id = c.customer_id
+        WHERE <include refid="knowledgeGlobalSearchConditions"/>
+    </select>
+
+    <select id="globalSearch" resultType="com.kakarote.ai_crm.entity.VO.GlobalSearchResultVO">
+        SELECT
+            'knowledge' AS type,
+            k.knowledge_id AS record_id,
+            k.name AS title,
+            CONCAT_WS(' · ', NULLIF(c.company_name, ''), NULLIF(k.type, '')) AS subtitle,
+            COALESCE(NULLIF(k.summary, ''), LEFT(k.content_text, 220)) AS content,
+            k.customer_id,
+            CAST(NULL AS BIGINT) AS contact_id,
+            k.create_time AS event_time,
+            k.create_time,
+            k.update_time
+        FROM crm_knowledge k
+        LEFT JOIN crm_customer c ON k.customer_id = c.customer_id
+        WHERE <include refid="knowledgeGlobalSearchConditions"/>
+        ORDER BY k.create_time DESC NULLS LAST, k.knowledge_id DESC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

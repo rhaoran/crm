@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kakarote.ai_crm.mapper.CustomerPoolLifecycleMapper">
+    <sql id="cycleDeadlines">
+        SELECT c.customer_id, c.owner_id, c.company_name,
+               GREATEST(
+                   c.claimed_at,
+                   CASE WHEN c.last_contact_time &lt;= #{now} THEN c.last_contact_time END,
+                   follow_up.latest,
+                   chat.latest
+               ) + INTERVAL '3 months' AS due_at
+        FROM crm_customer c
+        LEFT JOIN LATERAL (
+            SELECT MAX(f.follow_time) AS latest
+            FROM crm_follow_up f
+            WHERE f.tenant_id = c.tenant_id AND f.customer_id = c.customer_id
+              AND f.follow_time BETWEEN c.claimed_at AND #{now}
+        ) follow_up ON TRUE
+        LEFT JOIN LATERAL (
+            SELECT MAX(m.create_time) AS latest
+            FROM crm_chat_session s
+            JOIN crm_chat_message m ON m.session_id = s.session_id AND m.tenant_id = s.tenant_id
+            WHERE s.tenant_id = c.tenant_id AND s.customer_id = c.customer_id AND s.user_id = c.owner_id
+              AND s.create_time &gt;= c.claimed_at AND m.role = 'user'
+              AND m.create_time BETWEEN c.claimed_at AND #{now}
+        ) chat ON TRUE
+        WHERE c.tenant_id = #{tenantId} AND c.pool_status = 'assigned' AND c.status = 1
+          AND c.owner_id IS NOT NULL AND c.stage IS DISTINCT FROM 'closed'
+          AND c.claimed_at + INTERVAL '3 months' &lt;= #{now} + INTERVAL '7 days'
+        <if test="customerId != null">
+            AND c.customer_id = #{customerId}
+        </if>
+    </sql>
+
+    <select id="findDueCycles" resultType="com.kakarote.ai_crm.mapper.CustomerPoolLifecycleMapper$Deadline">
+        WITH cycles AS (<include refid="cycleDeadlines"/>)
+        SELECT cycle.customer_id, cycle.owner_id, cycle.company_name, cycle.due_at FROM cycles cycle
+        WHERE cycle.customer_id &gt; #{afterId}
+          AND cycle.due_at &lt;= #{now} + INTERVAL '7 days'
+          AND (cycle.due_at &lt;= #{now}
+               OR NOT EXISTS (
+                   SELECT 1 FROM crm_customer_pool_log event
+                   WHERE event.tenant_id = #{tenantId} AND event.customer_id = cycle.customer_id
+                     AND event.action = 'reminder' AND event.operator_id = cycle.owner_id
+                     AND event.follow_up_due_at = cycle.due_at
+               ))
+        ORDER BY cycle.customer_id
+        LIMIT #{limit}
+    </select>
+
+    <update id="returnIfOverdue">
+        WITH cycles AS (<include refid="cycleDeadlines"/>)
+        UPDATE crm_customer c
+        SET pool_status = 'public', owner_id = NULL, pool_entered_at = CURRENT_TIMESTAMP,
+            claimed_at = NULL, update_user_id = NULL, update_time = CURRENT_TIMESTAMP
+        FROM cycles cycle
+        WHERE c.tenant_id = #{tenantId} AND c.customer_id = cycle.customer_id
+          AND c.owner_id = #{ownerId} AND cycle.due_at &lt;= #{now}
+    </update>
+</mapper>

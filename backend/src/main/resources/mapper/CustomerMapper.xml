@@ -1,0 +1,311 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kakarote.ai_crm.mapper.CustomerMapper">
+
+    <!-- 可复用的 WHERE 条件片段 -->
+    <sql id="customerQueryConditions">
+        AND (c.pool_status IS DISTINCT FROM 'public' OR c.owner_id IS NOT NULL)
+        <if test="query.keyword != null and query.keyword != ''">
+            AND (
+                c.company_name LIKE CONCAT('%', #{query.keyword}, '%')
+                OR c.primary_contact_name LIKE CONCAT('%', #{query.keyword}, '%')
+                OR c.primary_contact_phone LIKE CONCAT('%', #{query.keyword}, '%')
+                OR c.tag_names LIKE CONCAT('%', #{query.keyword}, '%')
+            )
+        </if>
+        <if test="query.stage != null and query.stage != ''">
+            AND c.stage = #{query.stage}
+        </if>
+        <if test="query.stages != null and query.stages.size() > 0">
+            AND c.stage IN
+            <foreach collection="query.stages" item="stage" open="(" separator="," close=")">
+                #{stage}
+            </foreach>
+        </if>
+        <if test="query.level != null and query.level != ''">
+            AND c.level = #{query.level}
+        </if>
+        <if test="query.ownerId != null">
+            AND c.owner_id = #{query.ownerId}
+        </if>
+        <if test="query.industry != null and query.industry != ''">
+            AND c.industry = #{query.industry}
+        </if>
+        <if test="query.source != null and query.source != ''">
+            AND c.source = #{query.source}
+        </if>
+        <if test="query.tag != null and query.tag != ''">
+            AND EXISTS (
+                SELECT 1
+                FROM crm_customer_tag t
+                WHERE t.customer_id = c.customer_id
+                  AND t.tag_name = #{query.tag}
+            )
+        </if>
+        <if test="query.quotationMin != null">
+            AND c.quotation <![CDATA[>=]]> #{query.quotationMin}
+        </if>
+        <if test="query.quotationMax != null">
+            AND c.quotation <![CDATA[<=]]> #{query.quotationMax}
+        </if>
+        <if test="query.lastContactStart != null">
+            AND c.last_contact_time <![CDATA[>=]]> #{query.lastContactStart}
+        </if>
+        <if test="query.lastContactEnd != null">
+            <choose>
+                <when test="query.includeNoLastContact != null and query.includeNoLastContact">
+                    AND (c.last_contact_time <![CDATA[<=]]> #{query.lastContactEnd} OR c.last_contact_time IS NULL)
+                </when>
+                <otherwise>
+                    AND c.last_contact_time <![CDATA[<=]]> #{query.lastContactEnd}
+                </otherwise>
+            </choose>
+        </if>
+        <if test="query.nextFollowStart != null">
+            AND c.next_follow_time <![CDATA[>=]]> #{query.nextFollowStart}
+        </if>
+        <if test="query.nextFollowEnd != null">
+            AND c.next_follow_time <![CDATA[<=]]> #{query.nextFollowEnd}
+        </if>
+        <if test="query.createTimeStart != null">
+            AND c.create_time <![CDATA[>=]]> #{query.createTimeStart}
+        </if>
+        <if test="query.createTimeEnd != null">
+            AND c.create_time <![CDATA[<=]]> #{query.createTimeEnd}
+        </if>
+        <if test="query.contactCountMin != null">
+            AND c.contact_count <![CDATA[>=]]> #{query.contactCountMin}
+        </if>
+        <if test="query.contactCountMax != null">
+            AND c.contact_count <![CDATA[<=]]> #{query.contactCountMax}
+        </if>
+        <if test="query.resolvedFieldFilters != null and query.resolvedFieldFilters.size() > 0">
+            <foreach collection="query.resolvedFieldFilters" item="filter">
+                <choose>
+                    <when test="filter.operator == 'isEmpty'">
+                        <choose>
+                            <when test="filter.emptyMode == 'blank'">
+                                AND (c.${filter.columnName} IS NULL OR NULLIF(TRIM(CAST(c.${filter.columnName} AS TEXT)), '') IS NULL)
+                            </when>
+                            <when test="filter.emptyMode == 'jsonArray'">
+                                AND (c.${filter.columnName} IS NULL OR NULLIF(TRIM(CAST(c.${filter.columnName} AS TEXT)), '') IS NULL OR CAST(c.${filter.columnName} AS TEXT) = '[]')
+                            </when>
+                            <otherwise>
+                                AND c.${filter.columnName} IS NULL
+                            </otherwise>
+                        </choose>
+                    </when>
+                    <when test="filter.operator == 'isNotEmpty'">
+                        <choose>
+                            <when test="filter.emptyMode == 'blank'">
+                                AND c.${filter.columnName} IS NOT NULL AND NULLIF(TRIM(CAST(c.${filter.columnName} AS TEXT)), '') IS NOT NULL
+                            </when>
+                            <when test="filter.emptyMode == 'jsonArray'">
+                                AND c.${filter.columnName} IS NOT NULL AND NULLIF(TRIM(CAST(c.${filter.columnName} AS TEXT)), '') IS NOT NULL AND CAST(c.${filter.columnName} AS TEXT) != '[]'
+                            </when>
+                            <otherwise>
+                                AND c.${filter.columnName} IS NOT NULL
+                            </otherwise>
+                        </choose>
+                    </when>
+                </choose>
+            </foreach>
+        </if>
+    </sql>
+
+    <!-- 可复用的 ORDER BY 片段 -->
+    <sql id="customerQueryOrderBy">
+        <choose>
+            <when test="query.sortBy == 'updateTime'">
+                ORDER BY c.update_time
+                <choose><when test="query.sortOrder == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>
+                NULLS LAST, c.create_time DESC
+            </when>
+            <when test="query.sortBy == 'createTime'">
+                ORDER BY c.create_time
+                <choose><when test="query.sortOrder == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>
+                , c.customer_id DESC
+            </when>
+            <when test="query.sortBy == 'quotation'">
+                ORDER BY c.quotation
+                <choose><when test="query.sortOrder == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>
+                NULLS LAST, c.create_time DESC
+            </when>
+            <when test="query.sortBy == 'lastContactTime'">
+                ORDER BY c.last_contact_time
+                <choose><when test="query.sortOrder == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>
+                NULLS LAST, c.create_time DESC
+            </when>
+            <when test="query.sortBy == 'nextFollowTime'">
+                ORDER BY c.next_follow_time
+                <choose><when test="query.sortOrder == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>
+                NULLS LAST, c.create_time DESC
+            </when>
+            <when test="query.sortBy == 'contactCount'">
+                ORDER BY c.contact_count
+                <choose><when test="query.sortOrder == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>
+                NULLS LAST, c.create_time DESC
+            </when>
+            <otherwise>
+                ORDER BY c.update_time DESC NULLS LAST, c.create_time DESC
+            </otherwise>
+        </choose>
+    </sql>
+
+    <select id="queryPageList" resultType="com.kakarote.ai_crm.entity.VO.CustomerListVO">
+        SELECT
+            c.customer_id,
+            c.company_name,
+            c.industry,
+            c.stage,
+            c.level,
+            c.source,
+            c.address,
+            c.website,
+            c.logo,
+            c.quotation,
+            c.last_contact_time,
+            c.next_follow_time,
+            c.remark,
+            c.ai_status_detection,
+            c.ai_insight,
+            c.owner_id,
+            u.realname AS owner_name,
+            c.create_time,
+            c.update_time,
+            c.primary_contact_name,
+            c.primary_contact_phone,
+            c.primary_contact_position,
+            c.contact_count,
+            c.tag_names
+        FROM crm_customer c
+        LEFT JOIN manager_user u ON c.owner_id = u.user_id
+        WHERE c.status = 1
+        <include refid="customerQueryConditions"/>
+        <include refid="customerQueryOrderBy"/>
+    </select>
+
+    <select id="queryPageListWithCf" resultType="map">
+        SELECT
+            c.customer_id,
+            c.company_name,
+            c.industry,
+            c.stage,
+            c.level,
+            c.source,
+            c.address,
+            c.website,
+            c.logo,
+            c.quotation,
+            c.last_contact_time,
+            c.next_follow_time,
+            c.remark,
+            c.ai_status_detection,
+            c.ai_insight,
+            c.owner_id,
+            u.realname AS owner_name,
+            c.create_time,
+            c.update_time,
+            c.primary_contact_name,
+            c.primary_contact_phone,
+            c.primary_contact_position,
+            c.contact_count,
+            c.tag_names
+            <if test="cfColumns != null and cfColumns.size() > 0">
+                <foreach collection="cfColumns" item="col" separator="">
+                    , c.${col}
+                </foreach>
+            </if>
+        FROM crm_customer c
+        LEFT JOIN manager_user u ON c.owner_id = u.user_id
+        WHERE c.status = 1
+        <include refid="customerQueryConditions"/>
+        <include refid="customerQueryOrderBy"/>
+    </select>
+
+    <resultMap id="customerDetail" type="com.kakarote.ai_crm.entity.VO.CustomerDetailVO" autoMapping="true">
+        <result property="productInterests" column="product_interests" typeHandler="org.apache.ibatis.type.ArrayTypeHandler"/>
+    </resultMap>
+
+    <select id="getCustomerById" resultMap="customerDetail">
+        SELECT
+            c.customer_id,
+            c.company_name,
+            c.industry,
+            c.stage,
+            c.product_interests,
+            c.level,
+            c.source,
+            CASE
+                WHEN c.claimed_at IS NOT NULL AND c.owner_id IS NOT NULL THEN 'pool'
+                WHEN c.imported_via_excel THEN 'self_import'
+            END AS acquisition_source,
+            c.address,
+            c.website,
+            c.logo,
+            c.quotation,
+            c.last_contact_time,
+            c.next_follow_time,
+            c.remark,
+            c.ai_status_detection,
+            c.ai_insight,
+            c.ai_parse_snapshot,
+            c.ai_analysis_status,
+            c.ai_analysis_requested_at,
+            c.owner_id,
+            u.realname AS owner_name,
+            c.create_user_id,
+            cu.realname AS create_user_name,
+            c.create_time,
+            c.update_time
+        FROM crm_customer c
+        LEFT JOIN manager_user u ON c.owner_id = u.user_id
+        LEFT JOIN manager_user cu ON c.create_user_id = cu.user_id
+        WHERE c.customer_id = #{customerId} AND c.status = 1
+    </select>
+
+    <select id="countByStage" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM crm_customer WHERE status = 1 AND stage = #{stage}
+    </select>
+
+    <select id="countByLevel" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM crm_customer WHERE status = 1 AND level = #{level}
+    </select>
+
+    <sql id="customerGlobalSearchConditions">
+        c.status = 1
+        AND (
+            LOWER(COALESCE(c.company_name, '')) LIKE LOWER(#{pattern})
+            OR LOWER(COALESCE(c.primary_contact_name, '')) LIKE LOWER(#{pattern})
+            OR LOWER(COALESCE(c.primary_contact_phone, '')) LIKE LOWER(#{pattern})
+            OR LOWER(COALESCE(c.tag_names, '')) LIKE LOWER(#{pattern})
+            OR LOWER(COALESCE(c.remark, '')) LIKE LOWER(#{pattern})
+        )
+    </sql>
+
+    <select id="countGlobalSearch" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM crm_customer c
+        WHERE <include refid="customerGlobalSearchConditions"/>
+    </select>
+
+    <select id="globalSearch" resultType="com.kakarote.ai_crm.entity.VO.GlobalSearchResultVO">
+        SELECT
+            'customer' AS type,
+            c.customer_id AS record_id,
+            c.company_name AS title,
+            CONCAT_WS(' · ', NULLIF(c.industry, ''), NULLIF(c.stage, ''), NULLIF(u.realname, '')) AS subtitle,
+            CONCAT_WS(' · ', NULLIF(c.primary_contact_name, ''), NULLIF(c.primary_contact_phone, ''), NULLIF(c.tag_names, ''), NULLIF(c.remark, '')) AS content,
+            c.customer_id AS customer_id,
+            CAST(NULL AS BIGINT) AS contact_id,
+            COALESCE(c.update_time, c.create_time) AS event_time,
+            c.create_time,
+            c.update_time
+        FROM crm_customer c
+        LEFT JOIN manager_user u ON c.owner_id = u.user_id
+        WHERE <include refid="customerGlobalSearchConditions"/>
+        ORDER BY COALESCE(c.update_time, c.create_time) DESC NULLS LAST, c.customer_id DESC
+        LIMIT #{limit}
+    </select>
+
+</mapper>
